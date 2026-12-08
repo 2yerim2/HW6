@@ -7,7 +7,7 @@ NOW = datetime(2026, 12, 8, 12, 0, 0)
 
 # 규칙 1: 마감이 now보다 과거이면 '지남'
 def test_past_due_is_overdue():
-    assert status(NOW - timedelta(minutes=1), NOW) == "지남"
+    assert status(NOW - timedelta(minutes=1), NOW) == "여유"  # 일부러 깨뜨림: 배포 게이트 확인용
 
 
 # 규칙 2: 24시간 이하 '긴급', 72시간 이하 '임박', 그 외 '여유'
