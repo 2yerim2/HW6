@@ -34,6 +34,8 @@ def check_item(item: object, notice: str, now: datetime) -> tuple[Deadline | Non
         return None, "bad_date"
     if (due.month, due.day) not in find_month_days(quote):
         return None, "date_mismatch"
+    if "자정" in quote and (due.hour, due.minute) == (0, 0):
+        due = due.replace(hour=23, minute=59, second=59)
 
     return Deadline(item["course"].strip(), item["title"].strip(), due, _norm(quote)), None
 
