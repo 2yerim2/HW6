@@ -74,3 +74,38 @@ def test_duplicates_keep_later_due():
     result = merge_duplicates([first, extended, other])
     assert len(result) == 2
     assert extended in result and other in result
+
+
+# 리뷰 지적 #2: '오후 11:59'가 오전 11:59로 읽혀 마감이 12시간 일찍 잡혔다.
+def test_parse_pm_with_clock_time():
+    assert parse_due("12/9(수) 오후 11:59", NOW) == datetime(2026, 12, 9, 23, 59)
+
+
+def test_parse_am_12_is_midnight_start():
+    assert parse_due("12/9 오전 12시", NOW) == datetime(2026, 12, 9, 0, 0)
+
+
+def test_parse_pm_12_is_noon():
+    assert parse_due("12/9 오후 12:30", NOW) == datetime(2026, 12, 9, 12, 30)
+
+
+def test_hours_of_duration_are_not_a_time():
+    assert parse_due("12/9 제출, 영상은 5시간 이내", NOW) == datetime(2026, 12, 9, 23, 59)
+
+
+# 리뷰 지적 #4: 2/29가 다음 해로 넘어가면 ValueError로 500 오류가 났다.
+def test_feb_29_rolling_into_non_leap_year_does_not_crash():
+    assert parse_due("2/29", datetime(2028, 9, 1)) is None
+
+
+def test_feb_29_in_leap_year_still_parses():
+    assert parse_due("2/29", datetime(2028, 1, 10)) == datetime(2028, 2, 29, 23, 59)
+
+
+def test_api_survives_feb_29_notice(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    client = TestClient(create_app(db_path=str(tmp_path / "a.db"), now=lambda: datetime(2028, 9, 1), version="t"))
+    assert client.post("/api/notices", json={"text": "[수학] 과제 2/29"}).status_code == 200

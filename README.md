@@ -11,7 +11,7 @@ e-campus나 카톡 공지를 붙여넣으면 **과목·과제·마감일**을 �
 
 ### Docker (권장)
 ```bash
-docker run -d --name deadline-notifier -p 8001:8000 -v deadline-data:/data \
+docker run -d --name deadline-notifier -p 127.0.0.1:8001:8000 -v deadline-data:/data \
   -e FACTCHAT_API_KEY=<your key, 생략 가능> <dockerhub-id>/deadline-notifier:latest
 ```
 http://localhost:8001 접속. 키를 생략하면 규칙 기반으로만 동작합니다.
@@ -67,12 +67,21 @@ tests/            pytest (실제 LLM·네트워크 호출 없음)
 | JSON이 아니면 딱 한 번만 재시도 | `test_llm.py::test_non_json_*` |
 | 키 없음/타임아웃/전부 버려짐 → 규칙 기반 fallback | `test_llm.py::test_no_key_*`, `test_network_error_*`, `test_all_items_discarded_*` |
 | 재시작해도 데이터 유지 | `test_api.py::test_data_survives_app_restart` |
+| 근거 문장에 '자정'이 있고 마감이 00:00이면 그날 23:59:59 (실제 LLM 실행에서 발견) | `test_validate.py::test_midnight_*` |
+| 상태 판정은 컨테이너(UTC)가 아니라 한국 시간 기준 (리뷰) | `test_clock.py` |
+| '오후 11:59'는 23:59, '오전 12시'는 00:00, '5시간'은 시각이 아님 (리뷰) | `test_deadlines.py::test_parse_pm_*`, `test_parse_am_*`, `test_hours_of_duration_*` |
+| LLM 마감의 연도·시각이 근거 문장과 다르면 `date_mismatch` (리뷰) | `test_validate.py::test_due_time_*`, `test_due_year_*` |
+| 2/29가 평년으로 넘어가도 오류 없이 무시 (리뷰) | `test_deadlines.py::test_feb_29_*`, `test_api_survives_feb_29_notice` |
+| 2만 자 넘는 공지는 LLM 호출 전에 422로 거절 (리뷰) | `test_api.py::test_too_long_notice_*` |
 
 ## CI/CD
 `.github/workflows/ci-cd.yml`: **push → test → build → deploy**
 
 - `test`가 실패하면 `build`, `deploy`는 실행되지 않습니다. test 작업에는 API 키를 주지 않습니다.
-- `deploy`는 self-hosted Windows runner에서 새 이미지를 띄우고, `/health`의 `version`이 새 커밋 SHA가 될 때까지 기다립니다. 실패하면 이전 이미지로 되돌립니다.
+- `deploy`는 self-hosted Windows runner에서 새 이미지를 띄우고, `/health`의 `version`이 새 커밋 SHA가 될 때까지 기다립니다.
+  - 최신 main이 아닌 커밋(예전 실행의 Re-run)은 배포하지 않고 건너뜁니다.
+  - 기존 컨테이너는 지우지 않고 이름을 바꿔 세워 두었다가, 새 버전이 실패하면 그대로 되살립니다.
+  - 배포는 동시에 하나만 실행됩니다(`concurrency`). 서비스는 `127.0.0.1:8001`에만 열립니다.
 - 데이터는 Docker 볼륨 `deadline-data`에 있어 재배포 후에도 남습니다.
 
 필요한 GitHub Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `FACTCHAT_API_KEY`(deploy에서만 사용)

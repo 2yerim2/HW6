@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Callable
 
@@ -14,7 +14,16 @@ from app.deadlines import sort_deadlines, status
 from app.llm import Extractor, Send, Stats, build_send_from_env
 from app.store import Store
 
+MAX_NOTICE_CHARS = 20_000  # 이보다 긴 공지는 LLM 비용·지연 때문에 받지 않는다
 STATUS_COLOR = {"지남": "#9e9e9e", "긴급": "#e53935", "임박": "#fb8c00", "여유": "#43a047"}
+
+
+KST = timezone(timedelta(hours=9))  # 한국은 서머타임이 없어 고정 +9로 충분하다
+
+
+def kst_now() -> datetime:
+    """공지의 마감 시각은 한국 시간이므로 판정 기준도 한국 시간(시간대 정보 없는 값)으로 맞춘다."""
+    return datetime.now(KST).replace(tzinfo=None)
 
 
 class NoticeIn(BaseModel):
@@ -24,10 +33,12 @@ class NoticeIn(BaseModel):
 def create_app(
     db_path: str | None = None,
     send: Send | None = None,
-    now: Callable[[], datetime] = datetime.now,
+    now: Callable[[], datetime] | None = None,
     version: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="과제 마감일 공지기")
+    if now is None:
+        now = lambda: kst_now()  # noqa: E731  (호출 시점에 찾아서 테스트에서 바꿔 끼울 수 있게)
     store = Store(db_path or os.environ.get("DB_PATH", "/data/app.db"))
     stats = Stats()
     extractor = Extractor(send, stats)
@@ -37,6 +48,8 @@ def create_app(
     def add_notice(text: str) -> dict:
         if not text.strip():
             raise HTTPException(status_code=422, detail="공지 내용이 비어 있습니다.")
+        if len(text) > MAX_NOTICE_CHARS:
+            raise HTTPException(status_code=422, detail=f"공지는 {MAX_NOTICE_CHARS:,}자까지 넣을 수 있습니다.")
         result = extractor.extract(text, now())
         added = store.add(result.deadlines, result.source)
         last.clear()

@@ -14,8 +14,8 @@ ROLLOVER = timedelta(days=183)
 
 FULL_DATE = re.compile(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})")
 MONTH_DAY = re.compile(r"(?<![\d/])(\d{1,2})\s*(?:/|월\s*)(\d{1,2})(?![\d/])")
-CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
-KOREAN_HOUR = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
+CLOCK = re.compile(r"(오전|오후)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?")
+KOREAN_HOUR = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?!간)(?:\s*(\d{1,2})\s*분)?")
 
 
 @dataclass(frozen=True)
@@ -54,17 +54,22 @@ def merge_duplicates(items: list[Deadline]) -> list[Deadline]:
     return list(kept.values())
 
 
-def _time_after(text: str) -> tuple[int, int, int]:
+def _apply_ampm(ampm: str | None, hour: int) -> int:
+    if ampm == "오후" and hour < 12:
+        return hour + 12
+    if ampm == "오전" and hour == 12:
+        return 0
+    return hour
+
+
+def _time_in(text: str) -> tuple[int, int, int] | None:
     m = CLOCK.search(text)
     if m:
-        return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+        return _apply_ampm(m.group(1), int(m.group(2))), int(m.group(3)), int(m.group(4) or 0)
     m = KOREAN_HOUR.search(text)
     if m:
-        hour = int(m.group(2))
-        if m.group(1) == "오후" and hour < 12:
-            hour += 12
-        return hour, int(m.group(3) or 0), 0
-    return 23, 59, 0
+        return _apply_ampm(m.group(1), int(m.group(2))), int(m.group(3) or 0), 0
+    return None
 
 
 def find_month_days(text: str) -> list[tuple[int, int]]:
@@ -75,22 +80,38 @@ def find_month_days(text: str) -> list[tuple[int, int]]:
     return found
 
 
+def _date_matches(text: str) -> list[tuple[int, int, int | None, int, int]]:
+    """(시작, 끝, 연도 또는 None, 월, 일)을 텍스트 순서대로 돌려준다."""
+    found = [(m.start(), m.end(), int(m.group(1)), int(m.group(2)), int(m.group(3))) for m in FULL_DATE.finditer(text)]
+    blanked = FULL_DATE.sub(lambda m: " " * len(m.group(0)), text)
+    found += [(m.start(), m.end(), None, int(m.group(1)), int(m.group(2))) for m in MONTH_DAY.finditer(blanked)]
+    return sorted(found)
+
+
+def find_dues(text: str, now: datetime) -> list[tuple[datetime, bool]]:
+    """텍스트 속 모든 마감 후보를 (일시, 시각이 적혀 있었는지) 목록으로 돌려준다.
+
+    각 날짜의 시각은 그 날짜 뒤부터 다음 날짜 앞까지에서만 찾는다.
+    """
+    matches = _date_matches(text)
+    dues: list[tuple[datetime, bool]] = []
+    for i, (_, end, year, month, day) in enumerate(matches):
+        stop = matches[i + 1][0] if i + 1 < len(matches) else len(text)
+        clock = _time_in(text[end:stop])
+        hour, minute, second = clock or (23, 59, 0)
+        try:
+            due = datetime(year or now.year, month, day, hour, minute, second)
+        except ValueError:
+            continue
+        if year is None and due < now - ROLLOVER:
+            try:
+                due = due.replace(year=due.year + 1)
+            except ValueError:  # 2/29 → 윤년이 아닌 다음 해
+                continue
+        dues.append((due, clock is not None))
+    return dues
+
+
 def parse_due(text: str, now: datetime) -> datetime | None:
-    m = FULL_DATE.search(text)
-    if m:
-        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        explicit_year = True
-    else:
-        m = MONTH_DAY.search(text)
-        if not m:
-            return None
-        year, month, day = now.year, int(m.group(1)), int(m.group(2))
-        explicit_year = False
-    hour, minute, second = _time_after(text[m.end():])
-    try:
-        due = datetime(year, month, day, hour, minute, second)
-    except ValueError:
-        return None
-    if not explicit_year and due < now - ROLLOVER:
-        due = due.replace(year=year + 1)
-    return due
+    dues = find_dues(text, now)
+    return dues[0][0] if dues else None
