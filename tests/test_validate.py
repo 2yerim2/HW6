@@ -84,3 +84,29 @@ def test_counts_each_reason_separately():
     kept, discarded = validate_items(items, NOTICE, NOW)
     assert [d.course for d in kept] == ["오픈소스SW", "자료구조"]
     assert discarded == {"no_evidence": 1, "missing_field": 1}
+
+
+# 실제 LLM 실행에서 배운 규칙: "12/20 자정까지"를 00:00으로 뽑으면 하루 일찍 마감된다.
+# 근거 문장에 '자정'이 있고 마감 시각이 00:00이면 그날 23:59:59로 본다.
+def test_midnight_in_quote_means_end_of_that_day():
+    notice = "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출."
+    item = {
+        "course": "선형대수",
+        "title": "기말 보고서",
+        "due": "2026-12-20 00:00",
+        "quote": "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출.",
+    }
+    kept, _ = validate_items([item], notice, NOW)
+    assert kept[0].due == datetime(2026, 12, 20, 23, 59, 59)
+
+
+def test_midnight_rule_does_not_touch_other_times():
+    notice = "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출."
+    item = {
+        "course": "선형대수",
+        "title": "기말 보고서",
+        "due": "2026-12-20 18:00",
+        "quote": "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출.",
+    }
+    kept, _ = validate_items([item], notice, NOW)
+    assert kept[0].due == datetime(2026, 12, 20, 18, 0)
