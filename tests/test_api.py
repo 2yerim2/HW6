@@ -74,3 +74,22 @@ def test_home_page_shows_deadlines_and_status(tmp_path):
     assert r.status_code == 200
     assert "Homework 6" in r.text or "오픈소스SW" in r.text
     assert "임박" in r.text
+
+
+# 리뷰 지적 (보안 #2): 길이 제한이 없어 5MB 공지가 그대로 LLM에 전송됐다(비용·지연).
+def test_too_long_notice_is_rejected_before_calling_llm(tmp_path):
+    calls = []
+    client = make_client(tmp_path, send=lambda messages: calls.append(1) or "[]")
+    r = client.post("/api/notices", json={"text": "가" * 20_001})
+    assert r.status_code == 422
+    assert calls == []
+
+
+def test_too_long_notice_from_form_is_rejected(tmp_path):
+    client = make_client(tmp_path)
+    assert client.post("/notices", data={"text": "가" * 20_001}).status_code == 422
+
+
+def test_notice_at_the_limit_is_accepted(tmp_path):
+    client = make_client(tmp_path)
+    assert client.post("/api/notices", json={"text": "가" * 20_000}).status_code == 200
