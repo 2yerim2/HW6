@@ -14,8 +14,8 @@ ROLLOVER = timedelta(days=183)
 
 FULL_DATE = re.compile(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})")
 MONTH_DAY = re.compile(r"(?<![\d/])(\d{1,2})\s*(?:/|월\s*)(\d{1,2})(?![\d/])")
-CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
-KOREAN_HOUR = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
+CLOCK = re.compile(r"(오전|오후)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?")
+KOREAN_HOUR = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?!간)(?:\s*(\d{1,2})\s*분)?")
 
 
 @dataclass(frozen=True)
@@ -54,16 +54,21 @@ def merge_duplicates(items: list[Deadline]) -> list[Deadline]:
     return list(kept.values())
 
 
+def _apply_ampm(ampm: str | None, hour: int) -> int:
+    if ampm == "오후" and hour < 12:
+        return hour + 12
+    if ampm == "오전" and hour == 12:
+        return 0
+    return hour
+
+
 def _time_after(text: str) -> tuple[int, int, int]:
     m = CLOCK.search(text)
     if m:
-        return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+        return _apply_ampm(m.group(1), int(m.group(2))), int(m.group(3)), int(m.group(4) or 0)
     m = KOREAN_HOUR.search(text)
     if m:
-        hour = int(m.group(2))
-        if m.group(1) == "오후" and hour < 12:
-            hour += 12
-        return hour, int(m.group(3) or 0), 0
+        return _apply_ampm(m.group(1), int(m.group(2))), int(m.group(3) or 0), 0
     return 23, 59, 0
 
 
