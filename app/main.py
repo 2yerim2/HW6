@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Callable
 
@@ -17,6 +17,14 @@ from app.store import Store
 STATUS_COLOR = {"지남": "#9e9e9e", "긴급": "#e53935", "임박": "#fb8c00", "여유": "#43a047"}
 
 
+KST = timezone(timedelta(hours=9))  # 한국은 서머타임이 없어 고정 +9로 충분하다
+
+
+def kst_now() -> datetime:
+    """공지의 마감 시각은 한국 시간이므로 판정 기준도 한국 시간(시간대 정보 없는 값)으로 맞춘다."""
+    return datetime.now(KST).replace(tzinfo=None)
+
+
 class NoticeIn(BaseModel):
     text: str
 
@@ -24,10 +32,12 @@ class NoticeIn(BaseModel):
 def create_app(
     db_path: str | None = None,
     send: Send | None = None,
-    now: Callable[[], datetime] = datetime.now,
+    now: Callable[[], datetime] | None = None,
     version: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="과제 마감일 공지기")
+    if now is None:
+        now = lambda: kst_now()  # noqa: E731  (호출 시점에 찾아서 테스트에서 바꿔 끼울 수 있게)
     store = Store(db_path or os.environ.get("DB_PATH", "/data/app.db"))
     stats = Stats()
     extractor = Extractor(send, stats)
