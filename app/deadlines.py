@@ -1,0 +1,96 @@
+"""마감일 순수 로직: 파싱, 상태 판정, 정렬, 중복 병합.
+
+DB, 네트워크, 현재 시각에 의존하지 않는다. 현재 시각은 항상 `now` 인자로 받는다.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+URGENT = timedelta(hours=24)
+SOON = timedelta(hours=72)
+ROLLOVER = timedelta(days=183)
+
+FULL_DATE = re.compile(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})")
+MONTH_DAY = re.compile(r"(?<![\d/])(\d{1,2})\s*(?:/|월\s*)(\d{1,2})(?![\d/])")
+CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
+KOREAN_HOUR = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
+
+
+@dataclass(frozen=True)
+class Deadline:
+    course: str
+    title: str
+    due: datetime
+    quote: str = ""
+
+
+def status(due: datetime, now: datetime) -> str:
+    left = due - now
+    if left < timedelta(0):
+        return "지남"
+    if left <= URGENT:
+        return "긴급"
+    if left <= SOON:
+        return "임박"
+    return "여유"
+
+
+def sort_deadlines(items: list[Deadline]) -> list[Deadline]:
+    return sorted(items, key=lambda d: (d.due, d.course, d.title))
+
+
+def _key(d: Deadline) -> tuple[str, str]:
+    return (" ".join(d.course.split()).lower(), " ".join(d.title.split()).lower())
+
+
+def merge_duplicates(items: list[Deadline]) -> list[Deadline]:
+    kept: dict[tuple[str, str], Deadline] = {}
+    for d in items:
+        k = _key(d)
+        if k not in kept or d.due > kept[k].due:
+            kept[k] = d
+    return list(kept.values())
+
+
+def _time_after(text: str) -> tuple[int, int, int]:
+    m = CLOCK.search(text)
+    if m:
+        return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    m = KOREAN_HOUR.search(text)
+    if m:
+        hour = int(m.group(2))
+        if m.group(1) == "오후" and hour < 12:
+            hour += 12
+        return hour, int(m.group(3) or 0), 0
+    return 23, 59, 0
+
+
+def find_month_days(text: str) -> list[tuple[int, int]]:
+    """텍스트에 나오는 (월, 일)을 모두 찾는다. 검증용."""
+    found = [(int(m.group(2)), int(m.group(3))) for m in FULL_DATE.finditer(text)]
+    stripped = FULL_DATE.sub(" ", text)
+    found += [(int(m.group(1)), int(m.group(2))) for m in MONTH_DAY.finditer(stripped)]
+    return found
+
+
+def parse_due(text: str, now: datetime) -> datetime | None:
+    m = FULL_DATE.search(text)
+    if m:
+        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        explicit_year = True
+    else:
+        m = MONTH_DAY.search(text)
+        if not m:
+            return None
+        year, month, day = now.year, int(m.group(1)), int(m.group(2))
+        explicit_year = False
+    hour, minute, second = _time_after(text[m.end():])
+    try:
+        due = datetime(year, month, day, hour, minute, second)
+    except ValueError:
+        return None
+    if not explicit_year and due < now - ROLLOVER:
+        due = due.replace(year=year + 1)
+    return due
