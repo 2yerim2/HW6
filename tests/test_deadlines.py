@@ -74,3 +74,20 @@ def test_duplicates_keep_later_due():
     result = merge_duplicates([first, extended, other])
     assert len(result) == 2
     assert extended in result and other in result
+
+
+# 리뷰 지적 #2: '오후 11:59'가 오전 11:59로 읽혀 마감이 12시간 일찍 잡혔다.
+def test_parse_pm_with_clock_time():
+    assert parse_due("12/9(수) 오후 11:59", NOW) == datetime(2026, 12, 9, 23, 59)
+
+
+def test_parse_am_12_is_midnight_start():
+    assert parse_due("12/9 오전 12시", NOW) == datetime(2026, 12, 9, 0, 0)
+
+
+def test_parse_pm_12_is_noon():
+    assert parse_due("12/9 오후 12:30", NOW) == datetime(2026, 12, 9, 12, 30)
+
+
+def test_hours_of_duration_are_not_a_time():
+    assert parse_due("12/9 제출, 영상은 5시간 이내", NOW) == datetime(2026, 12, 9, 23, 59)
