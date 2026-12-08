@@ -11,10 +11,10 @@ e-campus나 카톡 공지를 붙여넣으면 **과목·과제·마감일**을 �
 
 ### Docker (권장)
 ```bash
-docker run -d --name deadline-notifier -p 8000:8000 -v deadline-data:/data \
+docker run -d --name deadline-notifier -p 8001:8000 -v deadline-data:/data \
   -e FACTCHAT_API_KEY=<your key, 생략 가능> <dockerhub-id>/deadline-notifier:latest
 ```
-http://localhost:8000 접속. 키를 생략하면 규칙 기반으로만 동작합니다.
+http://localhost:8001 접속. 키를 생략하면 규칙 기반으로만 동작합니다.
 
 ### 로컬 (Python 3.12+)
 ```bash
