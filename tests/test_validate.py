@@ -110,3 +110,34 @@ def test_midnight_rule_does_not_touch_other_times():
     }
     kept, _ = validate_items([item], notice, NOW)
     assert kept[0].due == datetime(2026, 12, 20, 18, 0)
+
+
+# 리뷰 지적 #3: 검증이 월/일만 대조해서, 근거 문장과 시각·연도가 다른 LLM 답도 통과했다.
+def test_due_time_different_from_quote_is_date_mismatch():
+    kept, discarded = validate_items([good(due="2026-12-09 09:00")], NOTICE, NOW)
+    assert kept == []
+    assert discarded == {"date_mismatch": 1}
+
+
+def test_due_year_different_from_quote_is_date_mismatch():
+    kept, discarded = validate_items([good(due="2025-12-09 23:59:59")], NOTICE, NOW)
+    assert kept == []
+    assert discarded == {"date_mismatch": 1}
+
+
+def test_quote_time_wins_when_llm_drops_seconds():
+    kept, _ = validate_items([good(due="2026-12-09 23:59")], NOTICE, NOW)
+    assert kept[0].due == datetime(2026, 12, 9, 23, 59, 59)
+
+
+def test_quote_with_two_dates_accepts_the_second_one():
+    notice = "[선형대수] 기말 보고서는 12/20(일) 18시까지 제출. 단, 연장 신청 시 12/22 12시까지 가능."
+    item = {
+        "course": "선형대수",
+        "title": "기말 보고서 (연장)",
+        "due": "2026-12-22 12:00",
+        "quote": notice,
+    }
+    kept, discarded = validate_items([item], notice, NOW)
+    assert discarded == {}
+    assert kept[0].due == datetime(2026, 12, 22, 12, 0)
