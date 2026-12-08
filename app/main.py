@@ -14,6 +14,7 @@ from app.deadlines import sort_deadlines, status
 from app.llm import Extractor, Send, Stats, build_send_from_env
 from app.store import Store
 
+MAX_NOTICE_CHARS = 20_000  # 이보다 긴 공지는 LLM 비용·지연 때문에 받지 않는다
 STATUS_COLOR = {"지남": "#9e9e9e", "긴급": "#e53935", "임박": "#fb8c00", "여유": "#43a047"}
 
 
@@ -47,6 +48,8 @@ def create_app(
     def add_notice(text: str) -> dict:
         if not text.strip():
             raise HTTPException(status_code=422, detail="공지 내용이 비어 있습니다.")
+        if len(text) > MAX_NOTICE_CHARS:
+            raise HTTPException(status_code=422, detail=f"공지는 {MAX_NOTICE_CHARS:,}자까지 넣을 수 있습니다.")
         result = extractor.extract(text, now())
         added = store.add(result.deadlines, result.source)
         last.clear()
