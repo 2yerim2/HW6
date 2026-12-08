@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 
-from app.deadlines import Deadline, find_month_days, parse_due
+from app.deadlines import Deadline, find_dues, parse_due
 
 REQUIRED = ("course", "title", "due")
 
@@ -32,9 +32,17 @@ def check_item(item: object, notice: str, now: datetime) -> tuple[Deadline | Non
     due = parse_due(item["due"], now)
     if due is None:
         return None, "bad_date"
-    if (due.month, due.day) not in find_month_days(quote):
+    # 근거 문장 속 날짜 중 하나와 연·월·일이 같아야 하고, 그 날짜에 시각이 적혀 있으면 시·분도 같아야 한다.
+    for candidate, has_time in find_dues(quote, now):
+        if candidate.date() == due.date() and (
+            not has_time or (candidate.hour, candidate.minute) == (due.hour, due.minute)
+        ):
+            break
+    else:
         return None, "date_mismatch"
-    if "자정" in quote and (due.hour, due.minute) == (0, 0):
+    if has_time:
+        due = candidate  # 원문의 시각(초 포함)을 쓴다
+    elif "자정" in quote and (due.hour, due.minute) == (0, 0):
         due = due.replace(hour=23, minute=59, second=59)
 
     return Deadline(item["course"].strip(), item["title"].strip(), due, _norm(quote)), None
