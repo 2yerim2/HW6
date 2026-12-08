@@ -1,0 +1,83 @@
+name: CI/CD (test → build → deploy)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/deadline-notifier
+
+jobs:
+  # 1) 테스트 게이트: 실패하면 build/deploy는 실행되지 않는다. API 키를 주지 않는다.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+
+  # 2) 이미지 빌드 & Docker Hub 업로드 (main push일 때만)
+  build:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+  # 3) 배포 (HW3와 같은 Windows self-hosted runner + Docker Desktop)
+  deploy:
+    needs: build
+    runs-on: self-hosted
+    defaults:
+      run:
+        shell: powershell
+    env:
+      FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
+      NEW_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/deadline-notifier:${{ github.sha }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Deploy, check /health, roll back on failure
+        run: |
+          $ErrorActionPreference = "Continue"
+          $name = "deadline-notifier"
+          $prev = docker inspect $name --format "{{.Config.Image}}" 2>$null
+          docker pull $env:NEW_IMAGE
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          function Start-App($image) {
+            docker rm -f $name 2>$null | Out-Null
+            # -e FACTCHAT_API_KEY (값 없이) → 러너 환경변수에서 전달, 명령줄/로그에 키가 남지 않음
+            docker run -d --name $name --restart unless-stopped -p 8000:8000 `
+              -v deadline-data:/data -e FACTCHAT_API_KEY $image | Out-Null
+          }
+
+          Start-App $env:NEW_IMAGE
+          for ($i = 1; $i -le 20; $i++) {
+            Start-Sleep -Seconds 3
+            try {
+              $h = Invoke-RestMethod http://localhost:8000/health -TimeoutSec 3
+              Write-Host "try $i : status=$($h.status) version=$($h.version) llm=$($h.llm)"
+              if ($h.status -eq "ok" -and $h.version -eq $env:SHA) { Write-Host "Deployed $env:SHA"; exit 0 }
+            } catch { Write-Host "try $i : not ready" }
+          }
+
+          Write-Host "Health check failed. Rolling back to: $prev"
+          if ($prev) { Start-App $prev }
+          exit 1
