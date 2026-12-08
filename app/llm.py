@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 Send = Callable[[list[dict]], str]
 
 DEFAULT_BASE_URL = "https://factchat-cloud.mindlogic.ai/v1/gateway"
-DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_MODEL = "claude-haiku-5-5"
 
 SYSTEM_PROMPT = """너는 공지문에서 과제·시험 마감일을 뽑는 도구다.
 반드시 JSON 배열만 출력한다. 설명 문장, 마크다운을 쓰지 않는다.

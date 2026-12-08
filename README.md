@@ -28,7 +28,7 @@ DB_PATH=./data/app.db uvicorn app.main:app_from_env --factory --port 8000
 |---|---|---|
 | `FACTCHAT_API_KEY` | ChatKHU API 키 (없으면 규칙 기반) | 없음 |
 | `LLM_BASE_URL` | OpenAI 호환 엔드포인트 | `app/llm.py`의 `DEFAULT_BASE_URL` |
-| `LLM_MODEL` | 모델 이름 | `gpt-4o-mini` |
+| `LLM_MODEL` | 모델 이름 | `claude-haiku-5-5` |
 | `DB_PATH` | SQLite 파일 경로 | `/data/app.db` |
 | `APP_VERSION` | `/health`에 표시할 버전(커밋 SHA) | `dev` |
 
