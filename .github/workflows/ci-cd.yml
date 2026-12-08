@@ -57,6 +57,8 @@ jobs:
         shell: powershell
     env:
       FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
+      ECAMPUS_TOKEN: ${{ secrets.ECAMPUS_TOKEN }}
+      ECAMPUS_BASE_URL: ${{ secrets.ECAMPUS_BASE_URL }}
       NEW_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/deadline-notifier:${{ github.sha }}
       SHA: ${{ github.sha }}
     steps:
@@ -99,13 +101,13 @@ jobs:
             docker stop $old | Out-Null
           }
 
-          # -e FACTCHAT_API_KEY (값 없이) → 러너 환경변수에서 전달, 명령줄/로그에 키가 남지 않음
+          # -e NAME (값 없이) → 러너 환경변수에서 전달, 명령줄/로그에 키·토큰이 남지 않음
           # 127.0.0.1에만 열어 같은 네트워크의 다른 사람이 인증 없는 API에 접근하지 못하게 한다.
           # Docker Desktop(Windows)은 멈춘 컨테이너의 포트를 곧바로 놓아주지 않을 때가 있어 몇 번 다시 시도한다.
           $started = $false
           for ($try = 1; $try -le 5 -and -not $started; $try++) {
             $out = docker run -d --name $name --restart unless-stopped -p 127.0.0.1:8001:8000 `
-              -v deadline-data:/data -e FACTCHAT_API_KEY $env:NEW_IMAGE 2>&1
+              -v deadline-data:/data -e FACTCHAT_API_KEY -e ECAMPUS_TOKEN -e ECAMPUS_BASE_URL $env:NEW_IMAGE 2>&1
             if ($LASTEXITCODE -eq 0) { $started = $true; break }
             Write-Host "docker run attempt $try failed: $out"
             docker rm -f $name *> $null

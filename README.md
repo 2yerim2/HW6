@@ -6,6 +6,7 @@ e-campus나 카톡 공지를 붙여넣으면 **과목·과제·마감일**을 �
 - LLM(ChatKHU)이 공지문에서 마감 항목을 JSON으로 추출합니다.
 - LLM의 답은 그대로 믿지 않습니다. **근거 문장이 원문에 그대로 있고, 그 문장 속 날짜가 마감일과 같은 항목만** 남깁니다.
 - LLM 키가 없거나 LLM이 실패하면 **정규식 규칙 기반 추출**로 계속 동작합니다.
+- **e-campus(Canvas) 연동:** 토큰을 설정하면 "e-campus 동기화" 버튼으로 수강 중인 과목의 과제 마감을 API로 정확하게 가져옵니다(LLM 사용 안 함). 이미 제출한 과제와 마감 없는 과제는 건너뛰고, 다시 동기화하면 연장된 마감만 갱신합니다.
 
 ## 실행 방법
 
@@ -31,11 +32,14 @@ DB_PATH=./data/app.db uvicorn app.main:app_from_env --factory --port 8000
 | `LLM_MODEL` | 모델 이름 | `claude-haiku-5-5` |
 | `DB_PATH` | SQLite 파일 경로 | `/data/app.db` |
 | `APP_VERSION` | `/health`에 표시할 버전(커밋 SHA) | `dev` |
+| `ECAMPUS_BASE_URL` | e-campus 주소 (예: `https://<e-campus 주소>`) | 없음 (없으면 동기화 버튼 숨김) |
+| `ECAMPUS_TOKEN` | e-campus 계정 → 설정에서 만든 액세스 토큰. **계정 전체 권한이므로 만료일을 정하고 Secrets에만 보관** | 없음 |
 
 ## API
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 웹 화면 |
+| POST | `/api/sync/ecampus` | e-campus 과제 동기화 → found, added, updated, skipped (오류 시 502와 error) |
 | POST | `/api/notices` | `{"text": "공지"}` → 추출 결과(source, added, discarded) |
 | GET | `/api/deadlines` | 정렬된 마감 목록과 상태 |
 | DELETE | `/api/deadlines/{id}` | 완료 처리 |
@@ -47,7 +51,9 @@ app/deadlines.py  순수 로직: 날짜 파싱, 상태, 정렬, 중복 병합
 app/validate.py   순수 로직: LLM 항목 검증 (no_evidence / date_mismatch / missing_field / bad_date)
 app/fallback.py   순수 로직: LLM 없이 정규식 추출
 app/llm.py        주입형 LLM 클라이언트: JSON 재시도 1회, 실패 시 fallback, 통계
-app/store.py      SQLite (Docker 볼륨 /data)
+app/ecampus_map.py 순수 로직: Canvas 과제 JSON → 한국 시간 마감 항목
+app/ecampus.py    주입형 e-campus 클라이언트: 페이지 따라가기, 토큰·네트워크 오류를 결과로 반환
+app/store.py      SQLite (Docker 볼륨 /data), e-campus 항목은 과제 id로 저장
 app/main.py       FastAPI 웹/API/health
 tests/            pytest (실제 LLM·네트워크 호출 없음)
 ```
@@ -73,6 +79,10 @@ tests/            pytest (실제 LLM·네트워크 호출 없음)
 | LLM 마감의 연도·시각이 근거 문장과 다르면 `date_mismatch` (리뷰) | `test_validate.py::test_due_time_*`, `test_due_year_*` |
 | 2/29가 평년으로 넘어가도 오류 없이 무시 (리뷰) | `test_deadlines.py::test_feb_29_*`, `test_api_survives_feb_29_notice` |
 | 2만 자 넘는 공지는 LLM 호출 전에 422로 거절 (리뷰) | `test_api.py::test_too_long_notice_*` |
+| e-campus `due_at`(UTC)은 한국 시간으로, 마감 없음·제출함·미공개 과제는 건너뜀 | `test_ecampus_map.py` |
+| e-campus 다음 페이지를 따라가되 무한 반복하지 않음, 토큰 만료·네트워크 오류는 앱을 멈추지 않음 | `test_ecampus.py` |
+| 다시 동기화해도 중복 없음, 연장된 마감은 갱신, 완료한 과제는 다시 나타나지 않음, 기존 DB 자동 변환 | `test_store.py` |
+| 동기화 실패해도 기존 데이터 유지, 토큰이 없으면 버튼을 숨기고 API는 409 | `test_api_ecampus.py` |
 
 ## CI/CD
 `.github/workflows/ci-cd.yml`: **push → test → build → deploy**
@@ -84,7 +94,7 @@ tests/            pytest (실제 LLM·네트워크 호출 없음)
   - 배포는 동시에 하나만 실행됩니다(`concurrency`). 서비스는 `127.0.0.1:8001`에만 열립니다.
 - 데이터는 Docker 볼륨 `deadline-data`에 있어 재배포 후에도 남습니다.
 
-필요한 GitHub Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `FACTCHAT_API_KEY`(deploy에서만 사용)
+필요한 GitHub Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `FACTCHAT_API_KEY`, 선택 `ECAMPUS_BASE_URL`·`ECAMPUS_TOKEN` (키·토큰은 deploy에서만 사용)
 
 ## 개발 방식
 `AGENTS.md`의 규칙에 따라 코딩 에이전트와 TDD로 개발했습니다. 계획은 `PLAN.md`에 있고,
