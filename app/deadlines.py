@@ -104,7 +104,10 @@ def find_dues(text: str, now: datetime) -> list[tuple[datetime, bool]]:
         except ValueError:
             continue
         if year is None and due < now - ROLLOVER:
-            due = due.replace(year=due.year + 1)
+            try:
+                due = due.replace(year=due.year + 1)
+            except ValueError:  # 2/29 → 윤년이 아닌 다음 해
+                continue
         dues.append((due, clock is not None))
     return dues
 
