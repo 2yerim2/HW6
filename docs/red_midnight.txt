@@ -1,0 +1,22 @@
+...............................................F.                        [100%]
+================================== FAILURES ===================================
+________________ test_midnight_in_quote_means_end_of_that_day _________________
+
+    def test_midnight_in_quote_means_end_of_that_day():
+        notice = "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출."
+        item = {
+            "course": "선형대수",
+            "title": "기말 보고서",
+            "due": "2026-12-20 00:00",
+            "quote": "[선형대수] 기말 보고서는 12/20(일) 자정까지 제출.",
+        }
+        kept, _ = validate_items([item], notice, NOW)
+>       assert kept[0].due == datetime(2026, 12, 20, 23, 59, 59)
+E       AssertionError: assert datetime.datetime(2026, 12, 20, 0, 0) == datetime.datetime(2026, 12, 20, 23, 59, 59)
+E        +  where datetime.datetime(2026, 12, 20, 0, 0) = Deadline(course='선형대수', title='기말 보고서', due=datetime.datetime(2026, 12, 20, 0, 0), quote='[선형대수] 기말 보고서는 12/20(일) 자정까지 제출.').due
+E        +  and   datetime.datetime(2026, 12, 20, 23, 59, 59) = datetime(2026, 12, 20, 23, 59, 59)
+
+tests\test_validate.py:100: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_validate.py::test_midnight_in_quote_means_end_of_that_day
+1 failed, 48 passed in 2.81s
